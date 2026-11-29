@@ -34,10 +34,16 @@
 // way, a marker does not match output generated before the marker last changed, and where a generator
 // owns a distinctive filename it rules out nothing FileMatcher has not. FileMatcher is then all that
 // stands between DeleteStale and a hand-written file, so match the paths the current configuration could
-// produce — not a bare filename, which may also appear in vendored copies of a dependency's output, and
-// not a directory shared with hand-written files or another generator. Bounded tightly enough it matches
-// only the generated set, leaving DeleteStale unable to fire at all: safe, but not working stale-output
-// handling.
+// produce — not a bare filename, which may also appear in another project's output checked in outside
+// vendor, and not a directory shared with hand-written files or another generator. Bounded tightly enough
+// it matches only the generated set, leaving DeleteStale unable to fire at all: safe, but not working
+// stale-output handling.
+//
+// Plan never looks inside a .git or vendor directory below Dir for stale files, whatever FileMatcher
+// matches: a generator does not own them, and vendored dependencies routinely carry generated files with
+// the same marker. Exclude extends that to any path the caller names. It is not a place for a gödel
+// project's godel.yml exclusions: projects commonly list their generated output there to keep it from
+// being linted, and excluding it here would stop its stale files from ever being deleted.
 //
 // # Collecting output
 //
