@@ -454,11 +454,59 @@ func TestChanges_StringListsEveryChangeSortedByPath(t *testing.T) {
 	}
 
 	want := strings.Join([]string{
-		filepath.Join("gen", "a.go") + ": missing",
-		filepath.Join("gen", "b.go") + ": out of date",
-		filepath.Join("gen", "c.go") + ": no longer generated",
+		"Would create " + filepath.Join("gen", "a.go"),
+		"Would update " + filepath.Join("gen", "b.go"),
+		"Would remove " + filepath.Join("gen", "c.go"),
 	}, "\n")
 	if got := changes.String(); got != want {
 		t.Errorf("String() =\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestChanges_ShowPathsFromWorkingDirectory(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	mkdirAll(t, filepath.Join(root, "sub", "gen", "old"))
+	writeFile(t, filepath.Join(root, "sub", "gen", "old", "stale.go"), generatedHeader+"// stale\n")
+
+	for _, dir := range []string{"sub", filepath.Join(root, "sub")} {
+		t.Run(dir, func(t *testing.T) {
+			changes, err := newProject(dir).Plan(outputWith(filepath.Join("gen", "a.go")))
+			if err != nil {
+				t.Fatalf("Plan: %v", err)
+			}
+			want := strings.Join([]string{
+				"Would create " + filepath.Join("sub", "gen", "a.go"),
+				"Would remove " + filepath.Join("sub", "gen", "old", "stale.go"),
+			}, "\n")
+			if got := changes.String(); got != want {
+				t.Errorf("String() =\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
+
+// Removing gen/old/stale.go empties gen/old, which goes, and gen, which a write needs and so stays.
+func TestApply_LogsChangesAndKeepsDirectoriesItWritesInto(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	mkdirAll(t, filepath.Join(root, "sub", "gen", "old"))
+	writeFile(t, filepath.Join(root, "sub", "gen", "old", "stale.go"), generatedHeader+"// stale\n")
+
+	changes, err := newProject("sub").Plan(outputWith(filepath.Join("gen", "a.go")))
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	var log strings.Builder
+	if err := changes.Apply(&log); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	wantLog := strings.Join([]string{
+		"Removing " + filepath.Join("sub", "gen", "old", "stale.go"),
+		"Removing " + filepath.Join("sub", "gen", "old") + string(filepath.Separator),
+		"Creating " + filepath.Join("sub", "gen", "a.go"),
+	}, "\n") + "\n"
+	if got := log.String(); got != wantLog {
+		t.Errorf("Apply log =\n%s\nwant:\n%s", got, wantLog)
 	}
 }

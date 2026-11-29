@@ -22,13 +22,55 @@ type Write struct {
 	Created bool
 }
 
+func (w Write) action() action {
+	if w.Created {
+		return creating
+	}
+	return updating
+}
+
+// action is a kind of change, in the words Apply logs it with as it is made and String describes it with
+// beforehand. Each set of words shares one width so that the paths after them line up.
+type action struct{ doing, wouldDo string }
+
+var (
+	creating = action{"Creating", "Would create"}
+	updating = action{"Updating", "Would update"}
+	removing = action{"Removing", "Would remove"}
+)
+
 // Changes is the difference between a project's generated output and what is on disk, as computed by
 // Project.Plan. A Changes value describes the filesystem but has not modified it: use Err to report the
 // difference (verification) or Apply to make it (generation).
 type Changes struct {
-	dir      string
+	dir string
+	// shownDir is joined to the paths String and Apply report; see displayDir.
+	shownDir string
 	writes   []Write  // sorted by Path
 	removals []string // sorted
+}
+
+// displayDir returns the directory that reported paths are shown relative to, so that a user reads them
+// as paths from where the tool runs: dir as given when relative, dir relative to the working directory
+// when absolute and below it, and otherwise "", which shows paths relative to dir itself.
+func displayDir(dir string) string {
+	if !filepath.IsAbs(dir) {
+		return dir
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	rel, err := filepath.Rel(wd, dir)
+	if err != nil || escapes(rel) {
+		return ""
+	}
+	return rel
+}
+
+// show renders relPath, which is relative to the project directory, as a path to report.
+func (c *Changes) show(relPath string) string {
+	return filepath.Join(c.shownDir, relPath)
 }
 
 // Empty reports whether the project directory already matches the generated output.
@@ -46,21 +88,27 @@ func (c *Changes) Removals() []string {
 	return slices.Clone(c.removals)
 }
 
-// String describes every change on its own line, sorted by path.
+// String describes every change on its own line, sorted by path, as what Apply would do: "Would create",
+// "Would update" or "Would remove", followed by the path. Paths are shown from the working directory
+// where Dir lies within it, and otherwise relative to Dir.
 func (c *Changes) String() string {
-	lines := make([]string, 0, len(c.writes)+len(c.removals))
+	type change struct {
+		path   string
+		action action
+	}
+	changes := make([]change, 0, len(c.writes)+len(c.removals))
 	for _, w := range c.writes {
-		reason := "out of date"
-		if w.Created {
-			reason = "missing"
-		}
-		lines = append(lines, fmt.Sprintf("%s: %s", w.Path, reason))
+		changes = append(changes, change{w.Path, w.action()})
 	}
 	for _, relPath := range c.removals {
-		lines = append(lines, fmt.Sprintf("%s: no longer generated", relPath))
+		changes = append(changes, change{relPath, removing})
 	}
-	// each line begins with its path, so sorting the formatted lines orders them by path
-	slices.Sort(lines)
+	slices.SortFunc(changes, func(a, b change) int { return strings.Compare(a.path, b.path) })
+
+	lines := make([]string, len(changes))
+	for i, ch := range changes {
+		lines[i] = ch.action.wouldDo + " " + c.show(ch.path)
+	}
 	return strings.Join(lines, "\n")
 }
 
@@ -73,8 +121,10 @@ func (c *Changes) Err() error {
 	return fmt.Errorf("generated output is out of date:\n%s", c)
 }
 
-// Apply makes the changes on disk. If log is non-nil, Apply reports to it, one line each, every file it
-// removes or writes and every directory it removes because it became empty.
+// Apply makes the changes on disk. If log is non-nil, Apply reports to it, one line each and with paths
+// shown as String shows them, every file it removes or writes and every directory it removes because it
+// became empty: "Creating", "Updating" or "Removing", followed by the path, with a removed directory's
+// path ending in a separator.
 //
 // Removals are performed before writes so that a directory standing where a generated file must now be
 // written, which Plan has checked holds only stale generated files, is gone by the time the file is
@@ -83,18 +133,26 @@ func (c *Changes) Apply(log io.Writer) error {
 	if log == nil {
 		log = io.Discard
 	}
+	// directories a write puts a file in, which removing stale files must not remove only for the write to
+	// create them again
+	writeDirs := make(map[string]bool)
+	for _, w := range c.writes {
+		for dir := filepath.Dir(w.Path); dir != "." && !writeDirs[dir]; dir = filepath.Dir(dir) {
+			writeDirs[dir] = true
+		}
+	}
 	for _, relPath := range c.removals {
-		_, _ = fmt.Fprintf(log, "removing file %s\n", relPath)
+		_, _ = fmt.Fprintf(log, "%s %s\n", removing.doing, c.show(relPath))
 		if err := os.Remove(filepath.Join(c.dir, relPath)); err != nil {
 			return fmt.Errorf("failed to remove %s: %w", relPath, err)
 		}
-		if err := removeEmptyParentDirectories(c.dir, relPath, log); err != nil {
+		if err := c.removeEmptyParentDirectories(relPath, writeDirs, log); err != nil {
 			return fmt.Errorf("failed to remove empty parent directories for %s: %w", relPath, err)
 		}
 	}
 
 	for _, w := range c.writes {
-		_, _ = fmt.Fprintf(log, "writing file %s\n", w.Path)
+		_, _ = fmt.Fprintf(log, "%s %s\n", w.action().doing, c.show(w.Path))
 		fullPath := filepath.Join(c.dir, w.Path)
 		if err := os.MkdirAll(filepath.Dir(fullPath), 0755); err != nil {
 			return fmt.Errorf("failed to create parent directory for %s: %w", w.Path, err)
@@ -148,21 +206,22 @@ func writeFileAtomic(path string, content []byte) error {
 	return os.Rename(tmpPath, path)
 }
 
-// removeEmptyParentDirectories removes the parent directories of deletedFile (a path relative to
-// rootDir) that have become empty, walking upward until it reaches a non-empty directory or rootDir.
+// removeEmptyParentDirectories removes the parent directories of deletedFile (a path relative to the
+// project directory) that have become empty, walking upward until it reaches a non-empty directory, a
+// directory in keep, or the project directory.
 //
 // The climb intentionally ignores FileMatcher, so it can remove a directory that FileMatcher does not
 // itself match. Only directories that this removal emptied are ever removed, and a directory left
 // holding nothing existed solely for the generated files that were just deleted. Consulting the matcher
 // instead would disable cleanup altogether for the common case, since a matcher that selects files
 // (matcher.Name(`.+\.go`)) matches no directory at all.
-func removeEmptyParentDirectories(rootDir string, deletedFile string, log io.Writer) error {
+func (c *Changes) removeEmptyParentDirectories(deletedFile string, keep map[string]bool, log io.Writer) error {
 	relParent := filepath.Dir(deletedFile)
-	if relParent == "" || relParent == "." {
-		// reached the project root: stop
+	if relParent == "" || relParent == "." || keep[relParent] {
+		// reached the project root or a directory a write needs: stop
 		return nil
 	}
-	parentDir := filepath.Join(rootDir, relParent)
+	parentDir := filepath.Join(c.dir, relParent)
 	f, err := os.Open(parentDir)
 	if err != nil {
 		return err
@@ -171,11 +230,12 @@ func removeEmptyParentDirectories(rootDir string, deletedFile string, log io.Wri
 	_, readErr := f.Readdirnames(1)
 	_ = f.Close()
 	if readErr == io.EOF {
-		_, _ = fmt.Fprintf(log, "removing empty directory %s\n", relParent)
+		// the trailing separator tells a removed directory from a removed file
+		_, _ = fmt.Fprintf(log, "%s %s%c\n", removing.doing, c.show(relParent), filepath.Separator)
 		if err := os.Remove(parentDir); err != nil {
 			return fmt.Errorf("failed to remove empty directory %s: %w", relParent, err)
 		}
-		return removeEmptyParentDirectories(rootDir, relParent, log)
+		return c.removeEmptyParentDirectories(relParent, keep, log)
 	}
 	if readErr != nil {
 		return readErr

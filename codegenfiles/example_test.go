@@ -57,6 +57,7 @@ func Example() {
 	// Plan has not touched anything yet. A tool's verify mode reports here and stops.
 	fmt.Println(changes)
 
+	// A tool's generate mode applies the changes instead, logging each as it is made.
 	if err := changes.Apply(os.Stdout); err != nil {
 		panic(err)
 	}
@@ -69,10 +70,10 @@ func Example() {
 	fmt.Printf("second run empty: %v\n", changes.Empty())
 
 	// Output:
-	// gen/gadget.go: missing
-	// gen/sprocket.go: no longer generated
-	// removing file gen/sprocket.go
-	// writing file gen/gadget.go
+	// Would create gen/gadget.go
+	// Would remove gen/sprocket.go
+	// Removing gen/sprocket.go
+	// Creating gen/gadget.go
 	// second run empty: true
 }
 

@@ -67,7 +67,7 @@ func (p *Project) Plan(out *Output) (*Changes, error) {
 		return nil, err
 	}
 
-	changes := &Changes{dir: p.Dir}
+	changes := &Changes{dir: p.Dir, shownDir: displayDir(p.Dir)}
 	var dirsInTheWay []string
 	for _, relPath := range slices.Sorted(maps.Keys(files)) {
 		write, isDir, err := p.planWrite(relPath, files[relPath])
@@ -224,10 +224,15 @@ func relativizePath(absDir, filePath string) (string, error) {
 		rel = r
 	}
 	rel = filepath.Clean(rel)
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if escapes(rel) {
 		return "", fmt.Errorf("generated path %q escapes the project directory", filePath)
 	}
 	return rel, nil
+}
+
+// escapes reports whether the clean relative path rel leads out of the directory it is relative to.
+func escapes(rel string) bool {
+	return rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // matchedFilesOnDisk returns the paths, relative to Dir and sorted, of the files in Dir that
