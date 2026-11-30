@@ -32,8 +32,16 @@ type Project struct {
 	// FileMatcher that the generated output does not contain is a candidate for deletion. It must match
 	// every generated path; a path outside it is an error, because such a path could never be
 	// reconciled. It is required whenever DeleteStale is set, since a nil matcher matches every file
-	// in Dir.
+	// in Dir. Files under a .git or vendor directory below Dir, or matched by Exclude, are never
+	// candidates for deletion.
 	FileMatcher matcher.Matcher
+
+	// Exclude matches paths, relative to Dir, that Plan neither enters nor deletes from. A directory it
+	// matches is skipped whole, so it must match everything under a directory it matches, as
+	// matcher.Name and matcher.Path do. Generated output under an excluded path is still written, but is
+	// never removed once no longer generated; see the package doc on why godel.yml exclusions do not
+	// belong here.
+	Exclude matcher.Matcher
 
 	// ContentsMatcher identifies generated files by their content so that only generated files are
 	// deleted and hand-written files placed in a generated directory are preserved. If nil, every file
@@ -59,7 +67,7 @@ func (p *Project) Plan(out *Output) (*Changes, error) {
 		return nil, err
 	}
 
-	changes := &Changes{dir: p.Dir}
+	changes := &Changes{dir: p.Dir, shownDir: displayDir(p.Dir)}
 	var dirsInTheWay []string
 	for _, relPath := range slices.Sorted(maps.Keys(files)) {
 		write, isDir, err := p.planWrite(relPath, files[relPath])
@@ -216,37 +224,55 @@ func relativizePath(absDir, filePath string) (string, error) {
 		rel = r
 	}
 	rel = filepath.Clean(rel)
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if escapes(rel) {
 		return "", fmt.Errorf("generated path %q escapes the project directory", filePath)
 	}
 	return rel, nil
 }
 
+// escapes reports whether the clean relative path rel leads out of the directory it is relative to.
+func escapes(rel string) bool {
+	return rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 // matchedFilesOnDisk returns the paths, relative to Dir and sorted, of the files in Dir that
 // FileMatcher matches. Directories are not returned: the project reconciles files, and empty
 // directories are cleaned up as a consequence of removing the files in them.
+//
+// .git and vendor directories below Dir and paths matched by Exclude are not entered (see the package
+// doc); they are also often the largest trees in a project.
 func (p *Project) matchedFilesOnDisk() ([]string, error) {
 	var paths []string
 	err := filepath.WalkDir(p.Dir, func(path string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			// Dir does not exist yet, so nothing on disk can be stale; or an entry was removed while the
+			// walk was in progress, so it holds nothing to reconcile. Either way, keep walking the rest.
+			return nil
+		}
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
+		if path == p.Dir {
 			return nil
 		}
 		relPath, err := filepath.Rel(p.Dir, path)
 		if err != nil {
 			return err
 		}
+		if d.IsDir() {
+			if d.Name() == ".git" || d.Name() == "vendor" || (p.Exclude != nil && p.Exclude.Match(relPath)) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if p.Exclude != nil && p.Exclude.Match(relPath) {
+			return nil
+		}
 		if p.FileMatcher == nil || p.FileMatcher.Match(relPath) {
 			paths = append(paths, relPath)
 		}
 		return nil
 	})
-	if errors.Is(err, fs.ErrNotExist) {
-		// the project directory does not exist yet, so nothing on disk can be stale
-		return nil, nil
-	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to list files in %s: %w", p.Dir, err)
 	}

@@ -363,6 +363,83 @@ func TestPlan_DeleteStaleDisabledIgnoresUngeneratedFiles(t *testing.T) {
 	assertExists(t, filepath.Join(genDir, "stale.go"))
 }
 
+func TestPlan_SkipsGitAndVendorDirectories(t *testing.T) {
+	projectDir := t.TempDir()
+	for _, dir := range []string{"gen", ".git", "vendor", filepath.Join("sub", "vendor", "dep")} {
+		mkdirAll(t, filepath.Join(projectDir, dir))
+		writeFile(t, filepath.Join(projectDir, dir, "stale.go"), generatedHeader+"// stale\n")
+	}
+	// an unreadable directory would fail the walk if it were entered
+	locked := filepath.Join(projectDir, "vendor", "locked")
+	mkdirAll(t, locked)
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0755) })
+
+	changes, err := newProject(projectDir).Plan(outputWith(filepath.Join("gen", "kept.go")))
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	assertRemovals(t, changes, filepath.Join("gen", "stale.go"))
+}
+
+func TestPlan_SkipsExcludedPaths(t *testing.T) {
+	projectDir := t.TempDir()
+	for _, dir := range []string{"gen", "third_party", filepath.Join("gen", "frozen")} {
+		mkdirAll(t, filepath.Join(projectDir, dir))
+		writeFile(t, filepath.Join(projectDir, dir, "stale.go"), generatedHeader+"// stale\n")
+	}
+	writeFile(t, filepath.Join(projectDir, "gen", "pinned.go"), generatedHeader+"// pinned\n")
+	locked := filepath.Join(projectDir, "third_party", "locked")
+	mkdirAll(t, locked)
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0755) })
+
+	p := newProject(projectDir)
+	p.Exclude = matcher.Any(matcher.Name("third_party"), matcher.Path("gen/frozen", "gen/pinned.go"))
+	changes, err := p.Plan(outputWith(filepath.Join("gen", "kept.go")))
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	assertRemovals(t, changes, filepath.Join("gen", "stale.go"))
+}
+
+// removingMatcher matches .go files and, the first time it sees trigger, removes victim, standing in for
+// another process deleting a directory after the walk has listed it but before it is entered.
+type removingMatcher struct {
+	trigger, victim string
+	done            bool
+}
+
+func (m *removingMatcher) Match(relPath string) bool {
+	if relPath == m.trigger && !m.done {
+		m.done = true
+		_ = os.RemoveAll(m.victim)
+	}
+	return strings.HasSuffix(relPath, ".go")
+}
+
+func TestPlan_DirectoryRemovedDuringWalkDoesNotHideStaleFiles(t *testing.T) {
+	projectDir := t.TempDir()
+	for _, dir := range []string{"a", "b", "gen"} {
+		mkdirAll(t, filepath.Join(projectDir, dir))
+	}
+	writeFile(t, filepath.Join(projectDir, "a", "hand.go"), "package a\n")
+	writeFile(t, filepath.Join(projectDir, "b", "hand.go"), "package b\n")
+	writeFile(t, filepath.Join(projectDir, "gen", "stale.go"), generatedHeader+"// stale\n")
+
+	p := newProject(projectDir)
+	p.FileMatcher = &removingMatcher{trigger: filepath.Join("a", "hand.go"), victim: filepath.Join(projectDir, "b")}
+	changes, err := p.Plan(outputWith(filepath.Join("gen", "kept.go")))
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	assertRemovals(t, changes, filepath.Join("gen", "stale.go"))
+}
+
 func TestChanges_StringListsEveryChangeSortedByPath(t *testing.T) {
 	projectDir := t.TempDir()
 	genDir := filepath.Join(projectDir, "gen")
@@ -377,11 +454,59 @@ func TestChanges_StringListsEveryChangeSortedByPath(t *testing.T) {
 	}
 
 	want := strings.Join([]string{
-		filepath.Join("gen", "a.go") + ": missing",
-		filepath.Join("gen", "b.go") + ": out of date",
-		filepath.Join("gen", "c.go") + ": no longer generated",
+		"Would create " + filepath.Join("gen", "a.go"),
+		"Would update " + filepath.Join("gen", "b.go"),
+		"Would remove " + filepath.Join("gen", "c.go"),
 	}, "\n")
 	if got := changes.String(); got != want {
 		t.Errorf("String() =\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestChanges_ShowPathsFromWorkingDirectory(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	mkdirAll(t, filepath.Join(root, "sub", "gen", "old"))
+	writeFile(t, filepath.Join(root, "sub", "gen", "old", "stale.go"), generatedHeader+"// stale\n")
+
+	for _, dir := range []string{"sub", filepath.Join(root, "sub")} {
+		t.Run(dir, func(t *testing.T) {
+			changes, err := newProject(dir).Plan(outputWith(filepath.Join("gen", "a.go")))
+			if err != nil {
+				t.Fatalf("Plan: %v", err)
+			}
+			want := strings.Join([]string{
+				"Would create " + filepath.Join("sub", "gen", "a.go"),
+				"Would remove " + filepath.Join("sub", "gen", "old", "stale.go"),
+			}, "\n")
+			if got := changes.String(); got != want {
+				t.Errorf("String() =\n%s\nwant:\n%s", got, want)
+			}
+		})
+	}
+}
+
+// Removing gen/old/stale.go empties gen/old, which goes, and gen, which a write needs and so stays.
+func TestApply_LogsChangesAndKeepsDirectoriesItWritesInto(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	mkdirAll(t, filepath.Join(root, "sub", "gen", "old"))
+	writeFile(t, filepath.Join(root, "sub", "gen", "old", "stale.go"), generatedHeader+"// stale\n")
+
+	changes, err := newProject("sub").Plan(outputWith(filepath.Join("gen", "a.go")))
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	var log strings.Builder
+	if err := changes.Apply(&log); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	wantLog := strings.Join([]string{
+		"Removing " + filepath.Join("sub", "gen", "old", "stale.go"),
+		"Removing " + filepath.Join("sub", "gen", "old") + string(filepath.Separator),
+		"Creating " + filepath.Join("sub", "gen", "a.go"),
+	}, "\n") + "\n"
+	if got := log.String(); got != wantLog {
+		t.Errorf("Apply log =\n%s\nwant:\n%s", got, wantLog)
 	}
 }
