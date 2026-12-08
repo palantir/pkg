@@ -138,6 +138,13 @@ func cipherSuitesParam(cipherSuites ...uint16) configurer {
 	}
 }
 
+func keyExchangeGroupsParam(groups ...tls.CurveID) configurer {
+	return func(cfg *tls.Config) error {
+		cfg.CurvePreferences = groups
+		return nil
+	}
+}
+
 func configureTLSConfig(tlsCfg *tls.Config, cfgs ...configurer) (*tls.Config, error) {
 	for _, currCfg := range cfgs {
 		if err := currCfg(tlsCfg); err != nil {

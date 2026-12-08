@@ -83,3 +83,14 @@ func TestNewServerConfigErrors(t *testing.T) {
 		assert.Nil(t, cfg, "Case %d: %s", currCaseNum, currCase.name)
 	}
 }
+
+func TestNewServerConfigKeyExchangeGroups(t *testing.T) {
+	certProvider := tlsconfig.TLSCertFromFiles(serverCertFile, serverKeyFile)
+	cfg, err := tlsconfig.NewServerConfig(certProvider)
+	require.NoError(t, err)
+	assert.Nil(t, cfg.CurvePreferences)
+
+	cfg, err = tlsconfig.NewServerConfig(certProvider, tlsconfig.ServerKeyExchangeGroups(tls.X25519, tls.CurveP256))
+	require.NoError(t, err)
+	assert.Equal(t, []tls.CurveID{tls.X25519, tls.CurveP256}, cfg.CurvePreferences)
+}

@@ -78,6 +78,14 @@ func ServerCipherSuites(cipherSuites ...uint16) ServerParam {
 	return serverParam(cipherSuitesParam(cipherSuites...))
 }
 
+// ServerKeyExchangeGroups sets the key exchange groups (TLS supported groups) supported by the server by setting
+// tls.Config.CurvePreferences (the TLS configuration field is named "CurvePreferences" and the type is "CurveID" for
+// legacy reasons -- they are the same as key exchange groups). If this parameter is not provided or is empty, the
+// crypto/tls default key exchange groups are used.
+func ServerKeyExchangeGroups(groups ...tls.CurveID) ServerParam {
+	return serverParam(keyExchangeGroupsParam(groups...))
+}
+
 // ServerNextProtos sets the list of application level protocols supported by
 // the server e.g. "http/1.1" or "h2".
 func ServerNextProtos(protos ...string) ServerParam {
