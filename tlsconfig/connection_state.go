@@ -9,10 +9,10 @@ import (
 	"strings"
 )
 
-// KeyExchangeName returns the name of the key exchange mechanism negotiated for the connection, using the lowercased
-// IANA TLS Supported Groups name (for example, "x25519mlkem768" or "secp256r1"). It returns "rsa" for TLS 1.2 RSA key
-// exchange, "none" for resumed TLS 1.2 connections, which do not perform a key exchange, and "unknown" otherwise. The
-// set of returned values is fixed, so it is suitable for use as a metric tag value.
+// KeyExchangeName returns the name of the key exchange mechanism negotiated for the connection, using the IANA TLS
+// Supported Groups name (for example, "X25519MLKEM768" or "secp256r1"). It returns "rsa" for TLS 1.2 RSA key exchange,
+// "none" for resumed TLS 1.2 connections, which do not perform a key exchange, and "unknown" otherwise. The set of
+// returned values is fixed, so it is suitable for use as a metric tag value.
 func KeyExchangeName(state tls.ConnectionState) string {
 	// crypto/tls reports the CurveID of the original handshake for resumed TLS 1.2 connections. Resumed TLS 1.3
 	// connections perform a new key exchange, so their CurveID is reported.
@@ -29,13 +29,13 @@ func KeyExchangeName(state tls.ConnectionState) string {
 	case tls.X25519:
 		return "x25519"
 	case tls.X25519MLKEM768:
-		return "x25519mlkem768"
+		return "X25519MLKEM768"
 	case tls.SecP256r1MLKEM768:
-		return "secp256r1mlkem768"
+		return "SecP256r1MLKEM768"
 	case tls.SecP384r1MLKEM1024:
-		return "secp384r1mlkem1024"
+		return "SecP384r1MLKEM1024"
 	case tls.MLKEM1024:
-		return "mlkem1024"
+		return "MLKEM1024"
 	case 0:
 		// RSA key exchange is the only key exchange for which crypto/tls does not report a CurveID. The prefix excludes
 		// TLS_ECDHE_RSA_* cipher suites, which use ECDHE key exchange with RSA signatures.

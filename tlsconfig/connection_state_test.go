@@ -25,12 +25,12 @@ func TestKeyExchangeName(t *testing.T) {
 		{name: "P-384", state: tls.ConnectionState{Version: tls.VersionTLS13, CurveID: tls.CurveP384}, expected: "secp384r1"},
 		{name: "P-521", state: tls.ConnectionState{Version: tls.VersionTLS13, CurveID: tls.CurveP521}, expected: "secp521r1"},
 		{name: "X25519", state: tls.ConnectionState{Version: tls.VersionTLS13, CurveID: tls.X25519}, expected: "x25519"},
-		{name: "X25519MLKEM768", state: tls.ConnectionState{Version: tls.VersionTLS13, CurveID: tls.X25519MLKEM768}, expected: "x25519mlkem768"},
-		{name: "SecP256r1MLKEM768", state: tls.ConnectionState{Version: tls.VersionTLS13, CurveID: tls.SecP256r1MLKEM768}, expected: "secp256r1mlkem768"},
-		{name: "SecP384r1MLKEM1024", state: tls.ConnectionState{Version: tls.VersionTLS13, CurveID: tls.SecP384r1MLKEM1024}, expected: "secp384r1mlkem1024"},
-		{name: "MLKEM1024", state: tls.ConnectionState{Version: tls.VersionTLS13, CurveID: tls.MLKEM1024}, expected: "mlkem1024"},
+		{name: "X25519MLKEM768", state: tls.ConnectionState{Version: tls.VersionTLS13, CurveID: tls.X25519MLKEM768}, expected: "X25519MLKEM768"},
+		{name: "SecP256r1MLKEM768", state: tls.ConnectionState{Version: tls.VersionTLS13, CurveID: tls.SecP256r1MLKEM768}, expected: "SecP256r1MLKEM768"},
+		{name: "SecP384r1MLKEM1024", state: tls.ConnectionState{Version: tls.VersionTLS13, CurveID: tls.SecP384r1MLKEM1024}, expected: "SecP384r1MLKEM1024"},
+		{name: "MLKEM1024", state: tls.ConnectionState{Version: tls.VersionTLS13, CurveID: tls.MLKEM1024}, expected: "MLKEM1024"},
 		{name: "unrecognized CurveID", state: tls.ConnectionState{Version: tls.VersionTLS13, CurveID: 1234}, expected: "unknown"},
-		{name: "resumed TLS 1.3", state: tls.ConnectionState{Version: tls.VersionTLS13, DidResume: true, CurveID: tls.X25519MLKEM768}, expected: "x25519mlkem768"},
+		{name: "resumed TLS 1.3", state: tls.ConnectionState{Version: tls.VersionTLS13, DidResume: true, CurveID: tls.X25519MLKEM768}, expected: "X25519MLKEM768"},
 		{name: "resumed TLS 1.2", state: tls.ConnectionState{Version: tls.VersionTLS12, DidResume: true, CurveID: tls.X25519}, expected: "none"},
 		{name: "TLS 1.2 RSA key exchange", state: tls.ConnectionState{Version: tls.VersionTLS12, CipherSuite: tls.TLS_RSA_WITH_AES_128_GCM_SHA256}, expected: "rsa"},
 		{name: "TLS 1.2 ECDHE suite without CurveID", state: tls.ConnectionState{Version: tls.VersionTLS12, CipherSuite: tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}, expected: "unknown"},
@@ -64,8 +64,8 @@ func TestKeyExchangeNameHandshake(t *testing.T) {
 		expected        string
 		expectedResumed string
 	}{
-		{name: "TLS 1.3 X25519MLKEM768", version: tls.VersionTLS13, curve: tls.X25519MLKEM768, expected: "x25519mlkem768", expectedResumed: "x25519mlkem768"},
-		{name: "TLS 1.3 MLKEM1024", version: tls.VersionTLS13, curve: tls.MLKEM1024, expected: "mlkem1024", expectedResumed: "mlkem1024"},
+		{name: "TLS 1.3 X25519MLKEM768", version: tls.VersionTLS13, curve: tls.X25519MLKEM768, expected: "X25519MLKEM768", expectedResumed: "X25519MLKEM768"},
+		{name: "TLS 1.3 MLKEM1024", version: tls.VersionTLS13, curve: tls.MLKEM1024, expected: "MLKEM1024", expectedResumed: "MLKEM1024"},
 		{name: "TLS 1.2 P-256", version: tls.VersionTLS12, curve: tls.CurveP256, expected: "secp256r1", expectedResumed: "none"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
