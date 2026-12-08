@@ -45,19 +45,3 @@ func KeyExchangeName(state tls.ConnectionState) string {
 	}
 	return "unknown"
 }
-
-// ProtocolName returns the name of the TLS protocol version negotiated for the connection, using the names returned
-// by Java's SSLSession.getProtocol (for example, "TLSv1.3"). It returns "unknown" for other versions.
-func ProtocolName(state tls.ConnectionState) string {
-	switch state.Version {
-	case tls.VersionTLS10:
-		return "TLSv1"
-	case tls.VersionTLS11:
-		return "TLSv1.1"
-	case tls.VersionTLS12:
-		return "TLSv1.2"
-	case tls.VersionTLS13:
-		return "TLSv1.3"
-	}
-	return "unknown"
-}

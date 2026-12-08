@@ -42,18 +42,6 @@ func TestKeyExchangeName(t *testing.T) {
 	}
 }
 
-func TestProtocolName(t *testing.T) {
-	for version, expected := range map[uint16]string{
-		tls.VersionTLS10: "TLSv1",
-		tls.VersionTLS11: "TLSv1.1",
-		tls.VersionTLS12: "TLSv1.2",
-		tls.VersionTLS13: "TLSv1.3",
-		0:                "unknown",
-	} {
-		assert.Equal(t, expected, tlsconfig.ProtocolName(tls.ConnectionState{Version: version}))
-	}
-}
-
 // TestKeyExchangeNameHandshake verifies the names reported for handshakes performed by crypto/tls, including resumed
 // connections, for which crypto/tls reports the CurveID of the original handshake in TLS 1.2.
 func TestKeyExchangeNameHandshake(t *testing.T) {
