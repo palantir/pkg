@@ -85,6 +85,14 @@ func ClientCipherSuites(cipherSuites ...uint16) ClientParam {
 	return clientParam(cipherSuitesParam(cipherSuites...))
 }
 
+// ClientKeyExchangeGroups sets the key exchange groups (TLS supported groups) supported by the client by setting
+// tls.Config.CurvePreferences (the TLS configuration field is named "CurvePreferences" and the type is "CurveID" for
+// legacy reasons -- they are the same as key exchange groups). If this parameter is not provided or is empty, the
+// crypto/tls default key exchange groups are used.
+func ClientKeyExchangeGroups(groups ...tls.CurveID) ClientParam {
+	return clientParam(keyExchangeGroupsParam(groups...))
+}
+
 // ClientInsecureSkipVerify sets the InsecureSkipVerify field of tls Config to true. The default value for this field
 // is false. Usage of this option is discouraged and should only be used in limited off-roading cases where the client
 // has no reasonable way of trusting the server.

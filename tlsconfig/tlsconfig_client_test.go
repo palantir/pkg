@@ -53,6 +53,16 @@ func TestNewClientConfig(t *testing.T) {
 	}
 }
 
+func TestNewClientConfigKeyExchangeGroups(t *testing.T) {
+	cfg, err := tlsconfig.NewClientConfig()
+	require.NoError(t, err)
+	assert.Nil(t, cfg.CurvePreferences)
+
+	cfg, err = tlsconfig.NewClientConfig(tlsconfig.ClientKeyExchangeGroups(tls.X25519, tls.CurveP256))
+	require.NoError(t, err)
+	assert.Equal(t, []tls.CurveID{tls.X25519, tls.CurveP256}, cfg.CurvePreferences)
+}
+
 func TestNewClientConfigInsecureSkipVerify(t *testing.T) {
 	cfg, err := tlsconfig.NewClientConfig(tlsconfig.ClientInsecureSkipVerify())
 	assert.NoError(t, err)
