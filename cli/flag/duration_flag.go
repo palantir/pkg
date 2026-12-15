@@ -5,6 +5,7 @@
 package flag
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"time"
@@ -51,7 +52,7 @@ func (f DurationFlag) HasLeader() bool {
 func (f DurationFlag) Default() interface{} {
 	dur, err := f.Parse(f.DefaultStr())
 	if err != nil {
-		panic(err)
+		panic(fmt.Errorf("duration flag %q: invalid default or environment value: %w", f.Name, err))
 	}
 	return dur
 }
